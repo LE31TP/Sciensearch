@@ -4,6 +4,27 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sciensearch - Scientific Paper Analyzer</title>
+    <script>
+    /* ======================= ACCOUNT SETTINGS: edit these =======================
+       1. Create a free Firebase project (console.firebase.google.com) and add a Web app.
+       2. Paste its firebaseConfig values below (apiKey, authDomain, projectId, appId).
+          These values are not secrets: they identify the project and are meant to be public.
+       3. Firebase console > Authentication > Sign-in method > enable "Email/Password".
+       4. Firebase console > Authentication > Settings > Authorized domains > add the
+          domain where the page lives (for GitHub Pages: YOUR-USER.github.io).
+       ============================================================================ */
+    window.AUTH_SETTINGS = {
+        firebaseConfig: {
+            apiKey: 'PASTE_API_KEY',
+            authDomain: 'PASTE_PROJECT_ID.firebaseapp.com',
+            projectId: 'PASTE_PROJECT_ID',
+            appId: 'PASTE_APP_ID'
+        },
+        termsVersion: '2026-12-06',     // change it when you edit the terms: users are asked to accept again
+        contactEmail: 'PASTE_CONTACT_EMAIL',
+        minPasswordLength: 8
+    };
+    </script>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@0.263.1/dist/umd/lucide.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js"></script>
@@ -14,6 +35,47 @@
     </script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans selection:bg-cyan-500 selection:text-white">
+
+    <!-- ============ ACCOUNT GATE: nothing below it is shown until the user is signed in ============ -->
+    <div id="authGate" class="fixed inset-0 z-[100] overflow-y-auto bg-slate-950">
+        <div class="min-h-full flex items-center justify-center px-4 py-10">
+            <div class="w-full max-w-md">
+                <div class="flex items-center justify-center gap-3 mb-6">
+                    <div class="bg-cyan-500/10 border border-cyan-500/30 p-2 rounded-xl text-cyan-400"><i data-lucide="cpu" class="w-6 h-6"></i></div>
+                    <div>
+                        <h1 class="text-xl font-bold tracking-tight bg-gradient-to-r from-cyan-400 to-blue-500 bg-clip-text text-transparent">Sciensearch AI</h1>
+                        <p class="text-xs text-slate-400">Scientific methodologies and protocols</p>
+                    </div>
+                </div>
+                <div id="gateCard" class="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 shadow-xl backdrop-blur">
+                    <p class="text-sm text-slate-400 text-center py-6">Loading…</p>
+                </div>
+                <p class="text-[11px] text-slate-500 text-center mt-4">Sciensearch is a prototype. Create a free account to use it.</p>
+            </div>
+        </div>
+    </div>
+
+    <div id="termsModal" class="hidden fixed inset-0 z-[150] bg-black/70 items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="termsTitle">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl">
+            <div class="flex items-center justify-between px-5 py-4 border-b border-slate-800">
+                <h2 id="termsTitle" class="text-base font-semibold text-slate-100">Terms of Use and Privacy Notice</h2>
+                <button id="termsClose" type="button" onclick="closeTerms()" class="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-200">Close</button>
+            </div>
+            <div class="px-5 py-4 overflow-y-auto text-xs text-slate-300 leading-relaxed space-y-3">
+                <p class="text-slate-500">Version <span id="termsVer"></span></p>
+                <p><strong class="text-slate-100">1. What this is.</strong> Sciensearch is a prototype that reads the methodology section of scientific papers and generates step-by-step protocols, flowcharts, summaries and reference files. It is offered as-is, for testing and evaluation.</p>
+                <p><strong class="text-slate-100">2. Your account.</strong> Use an email address you control and a password only you know. One account per person. You are responsible for what happens under your account.</p>
+                <p><strong class="text-slate-100">3. Check the output.</strong> Protocols, summaries and references are generated automatically from the text and can be incomplete or wrong. Always check them against the original paper before using them in the lab, in a publication or for any safety-related decision.</p>
+                <p><strong class="text-slate-100">4. Your documents.</strong> Only upload or look up papers you have the right to use. PDFs are read inside your browser: they are not uploaded to our servers, and the text of a paper is never stored.</p>
+                <p><strong class="text-slate-100">5. Data we handle.</strong> Your email address and password are handled by Google Firebase Authentication to create and secure your account; the page never sees or stores your password. Your usage history (APA references and basic counts) is kept only in this browser, under your account, and you can delete it from the history panel. A record that you accepted these terms is also kept in this browser.</p>
+                <p><strong class="text-slate-100">6. Services we contact.</strong> When you search, your search words or DOI are sent to OpenAlex, and the page may request an open-access full text from Europe PMC or from the paper's open-access link. Those services have their own policies.</p>
+                <p><strong class="text-slate-100">7. Acceptable use.</strong> Do not try to break, overload or scrape the service, and do not use it to infringe other people's rights.</p>
+                <p><strong class="text-slate-100">8. Changes and contact.</strong> These terms may change; when they do, you will be asked to accept the new version. For questions or to ask for your account to be deleted, contact <span id="termsContact"></span>.</p>
+            </div>
+        </div>
+    </div>
+
+    <div id="appShell" class="hidden">
 
     <header class="border-b border-slate-800 bg-slate-900/50 backdrop-blur sticky top-0 z-50">
         <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
@@ -26,9 +88,15 @@
                     <p class="text-xs text-slate-400">Automatic analyzer for scientific methodologies and protocols</p>
                 </div>
             </div>
-            <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                <span class="w-1.5 h-1.5 mr-1.5 bg-emerald-400 rounded-full animate-pulse"></span> System Active
-            </span>
+            <div class="flex items-center gap-3">
+                <div id="userBox" class="hidden items-center gap-2 text-xs text-slate-400">
+                    <span id="userEmail" class="hidden sm:inline max-w-[200px] truncate"></span>
+                    <button type="button" onclick="doSignOut()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300">Sign out</button>
+                </div>
+                <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                    <span class="w-1.5 h-1.5 mr-1.5 bg-emerald-400 rounded-full animate-pulse"></span> System Active
+                </span>
+            </div>
         </div>
     </header>
 
@@ -261,7 +329,9 @@
         <div id="searchResults" class="space-y-3"></div>
     </div>
 
-    <div id="toast" class="fixed bottom-4 right-4 bg-slate-800 border border-slate-700 text-slate-100 text-xs px-4 py-2 rounded-lg shadow-xl opacity-0 pointer-events-none transition-opacity"></div>
+    </div><!-- /appShell -->
+
+    <div id="toast" class="fixed bottom-4 right-4 z-[200] bg-slate-800 border border-slate-700 text-slate-100 text-xs px-4 py-2 rounded-lg shadow-xl opacity-0 pointer-events-none transition-opacity"></div>
 
 <script>
 /* =====================================================================
@@ -754,7 +824,8 @@ function buildApa(f, html) {
     }
     return out;
 }
-const HKEY = 'sciensearch_history_apa';
+let HKEY = 'sciensearch_history_apa_guest';   // becomes per-account after sign-in
+function setUserScope(uid) { HKEY = 'sciensearch_history_apa_' + uid; renderHistory(); }
 function getHistory() { try { return JSON.parse(localStorage.getItem(HKEY) || '[]'); } catch (e) { return []; } }
 function setHistory(h) { try { localStorage.setItem(HKEY, JSON.stringify(h)); } catch (e) { toast('Could not save history (storage blocked).'); } }
 
@@ -1259,6 +1330,308 @@ window.addEventListener('DOMContentLoaded', async () => {
     renderHistory();
     await renderMermaid('graph TD\n  A["Load paper"] --> B["Extract methodology"] --> C["Generate protocol and flowchart"]');
 });
+</script>
+<script type="module">
+/* ====================== ACCOUNT GATE (Firebase Authentication) ======================
+   Sign up / sign in with email + password, email verification and terms acceptance.
+   Passwords are handled by Firebase: they never touch this page's code or storage.
+   ==================================================================================== */
+const S = window.AUTH_SETTINGS || {};
+const cfg = S.firebaseConfig || {};
+const MINPW = S.minPasswordLength || 8;
+const FB_VER = '10.12.2';
+const configured = !!cfg.apiKey && !/^PASTE_/i.test(cfg.apiKey) && !!cfg.projectId && !/^PASTE_/i.test(cfg.projectId);
+const isLocal = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const $g = id => document.getElementById(id);
+const escG = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let fb = null, auth = null;
+let gateState = 'loading', mode = 'signin', draftEmail = '', cooldownUntil = 0, isBusy = false, pendingNote = null;
+const acceptedNow = new Set();
+
+/* ---------- classes (same look as the rest of the app) ---------- */
+const inputCls = 'w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-sm text-slate-200 focus:outline-none focus:border-cyan-500';
+const btnCls = 'w-full bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-slate-950 font-semibold py-2.5 px-4 rounded-xl shadow-lg transition disabled:opacity-60 disabled:cursor-not-allowed';
+const secBtnCls = 'w-full bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-sm py-2.5 rounded-xl transition disabled:opacity-60 disabled:cursor-not-allowed';
+const linkCls = 'text-cyan-400 hover:text-cyan-300 underline underline-offset-2';
+const labelCls = 'block text-xs font-medium text-slate-400 mb-1';
+
+/* ---------- storage helpers (acceptance record; never the password) ---------- */
+const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } },
+    del(k) { try { localStorage.removeItem(k); } catch (e) { /* storage blocked */ } }
+};
+const TKEY = uid => 'sciensearch_terms_' + uid;
+const PKEY = 'sciensearch_terms_pending';
+function acceptTerms(uid) { acceptedNow.add(uid); store.set(TKEY(uid), { v: S.termsVersion, ts: new Date().toISOString() }); }
+function hasAccepted(user) {
+    if (acceptedNow.has(user.uid)) return true;
+    const a = store.get(TKEY(user.uid));
+    if (a && a.v === S.termsVersion) return true;
+    const p = store.get(PKEY);   // acceptance ticked on the sign-up form, before the account existed
+    if (p && p.v === S.termsVersion && user.email && p.email === user.email.toLowerCase()) { acceptTerms(user.uid); store.del(PKEY); return true; }
+    return false;
+}
+
+/* ---------- friendly error messages ---------- */
+function friendly(e) {
+    const c = (e && e.code) || '';
+    const bad = 'Incorrect email or password.';
+    const map = {
+        'auth/invalid-email': 'That email address does not look right.',
+        'auth/email-already-in-use': 'An account with this email already exists. Sign in or reset your password.',
+        'auth/weak-password': `Choose a password with at least ${MINPW} characters.`,
+        'auth/invalid-credential': bad, 'auth/wrong-password': bad, 'auth/user-not-found': bad, 'auth/invalid-login-credentials': bad,
+        'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again, or reset your password.',
+        'auth/network-request-failed': 'Network error. Check your connection and try again.',
+        'auth/user-disabled': 'This account has been disabled.',
+        'auth/operation-not-allowed': 'Email/password sign-in is not enabled in the Firebase console yet.',
+        'auth/unauthorized-continue-uri': "This site's domain is missing from Firebase's authorized domains.",
+        'auth/invalid-api-key': 'The Firebase configuration is not valid. Check the values in AUTH_SETTINGS.',
+        'auth/api-key-not-valid.-please-pass-a-valid-api-key.': 'The Firebase configuration is not valid. Check the values in AUTH_SETTINGS.'
+    };
+    return map[c] || ('Something went wrong. Please try again.' + (c ? ` (${c})` : ''));
+}
+
+/* ---------- gate rendering ---------- */
+const pwField = (id, label, auto, hint) => `
+    <div>
+        <label for="${id}" class="${labelCls}">${label}</label>
+        <div class="relative">
+            <input id="${id}" type="password" autocomplete="${auto}" class="${inputCls} pr-16">
+            <button type="button" onclick="togglePw('${id}', this)" class="absolute inset-y-0 right-2 text-[11px] text-slate-400 hover:text-white">Show</button>
+        </div>
+        ${hint ? `<p class="text-[10px] text-slate-500 mt-1">${hint}</p>` : ''}
+    </div>`;
+const termsCheck = `
+    <label class="flex items-start gap-2 text-xs text-slate-300">
+        <input id="gTerms" type="checkbox" class="mt-0.5">
+        <span>I have read and accept the <button type="button" onclick="openTerms()" class="${linkCls}">Terms of Use and Privacy Notice</button>.</span>
+    </label>`;
+const msgLine = '<p id="gateMsg" role="alert" class="text-xs min-h-[1rem]"></p>';
+
+function authHtml() {
+    const tab = (m, label) => `<button type="button" role="tab" aria-selected="${mode === m}" onclick="setMode('${m}')" class="py-2 text-xs font-medium rounded-lg transition ${mode === m ? 'bg-cyan-500/10 text-cyan-400' : 'text-slate-400 hover:text-white'}">${label}</button>`;
+    const emailField = `<div><label for="gEmail" class="${labelCls}">Email</label><input id="gEmail" type="email" autocomplete="email" value="${escG(draftEmail)}" class="${inputCls}"></div>`;
+    let head = '', body = '';
+    if (mode === 'reset') {
+        head = `<h2 class="text-lg font-semibold text-slate-100 mb-1">Reset your password</h2><p class="text-xs text-slate-400 mb-4">Enter your email and we will send you a link to choose a new password.</p>`;
+        body = `${emailField}<button id="gateSubmit" class="${btnCls}">Send reset link</button>${msgLine}
+            <p class="text-center text-xs"><button type="button" onclick="setMode('signin')" class="${linkCls}">Back to sign in</button></p>`;
+    } else {
+        head = `<div class="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 mb-5" role="tablist">${tab('signin', 'Sign in')}${tab('signup', 'Create account')}</div>`;
+        if (mode === 'signin') {
+            body = `${emailField}${pwField('gPw', 'Password', 'current-password')}<button id="gateSubmit" class="${btnCls}">Sign in</button>${msgLine}
+                <p class="text-center text-xs"><button type="button" onclick="setMode('reset')" class="${linkCls}">Forgot your password?</button></p>`;
+        } else {
+            body = `${emailField}${pwField('gPw', 'Password', 'new-password', `At least ${MINPW} characters.`)}${pwField('gPw2', 'Repeat password', 'new-password')}
+                ${termsCheck}<button id="gateSubmit" class="${btnCls}">Create account</button>${msgLine}
+                <p class="text-center text-[11px] text-slate-500">We will email you a link to verify your address before you can use the app.</p>`;
+        }
+    }
+    return `${head}<form onsubmit="return submitGate(event)" class="space-y-4" novalidate>${body}</form>`;
+}
+function verifyHtml() {
+    const u = auth && auth.currentUser;
+    return `<div class="space-y-4">
+        <div class="flex justify-center"><div class="bg-cyan-500/10 border border-cyan-500/30 p-3 rounded-xl text-cyan-400"><i data-lucide="mail-check" class="w-6 h-6"></i></div></div>
+        <h2 class="text-lg font-semibold text-center text-slate-100">Verify your email</h2>
+        <p class="text-sm text-slate-400 text-center">Open the link we sent to <span class="text-slate-200 break-all">${escG(u && u.email)}</span>, then come back and press the button below. Check your spam folder if you do not see it.</p>
+        <button type="button" onclick="doCheckVerified()" class="${btnCls}">I have verified my email</button>
+        <button type="button" id="resendBtn" onclick="doResend()" class="${secBtnCls}">Resend email</button>
+        ${msgLine.replace('text-xs', 'text-xs text-center')}
+        <p class="text-center text-xs"><button type="button" onclick="doSignOut()" class="${linkCls}">Use a different account</button></p>
+    </div>`;
+}
+function termsHtml() {
+    return `<div class="space-y-4">
+        <h2 class="text-lg font-semibold text-slate-100">Accept the terms to continue</h2>
+        <p class="text-sm text-slate-400">${S.termsChanged ? 'The terms have changed.' : 'Before you start, please review and accept the terms.'}</p>
+        ${termsCheck}
+        <button type="button" onclick="doAcceptTerms()" class="${btnCls}">Continue</button>
+        ${msgLine}
+        <p class="text-center text-xs"><button type="button" onclick="doSignOut()" class="${linkCls}">Sign out</button></p>
+    </div>`;
+}
+function setupHtml() {
+    return `<div class="space-y-3">
+        <h2 class="text-lg font-semibold text-slate-100">Accounts are not set up yet</h2>
+        <p class="text-xs text-slate-400">Sciensearch uses a free Firebase project to create and verify accounts. To finish the setup:</p>
+        <ol class="list-decimal pl-5 text-xs text-slate-300 space-y-1.5">
+            <li>In the Firebase console create a project and add a Web app.</li>
+            <li>Paste its config values into <code class="text-cyan-300">AUTH_SETTINGS</code> at the top of this file.</li>
+            <li>Authentication &gt; Sign-in method: enable <em>Email/Password</em>.</li>
+            <li>Authentication &gt; Settings &gt; Authorized domains: add your site's domain (for GitHub Pages: <code class="text-cyan-300">YOUR-USER.github.io</code>).</li>
+            <li>Reload this page.</li>
+        </ol>
+        ${isLocal ? `<button type="button" onclick="doPreview()" class="${secBtnCls}">Preview the app without an account (local only)</button>` : ''}
+    </div>`;
+}
+function loadErrorHtml() {
+    return `<div class="space-y-3 text-center">
+        <h2 class="text-lg font-semibold text-slate-100">Could not load the sign-in service</h2>
+        <p class="text-xs text-slate-400">Check your connection (or any ad/script blocker) and try again.</p>
+        <button type="button" onclick="location.reload()" class="${btnCls}">Try again</button>
+    </div>`;
+}
+
+function renderGate(state) {
+    gateState = state;
+    const views = { loading: () => '<p class="text-sm text-slate-400 text-center py-6">Loading…</p>', setup: setupHtml, loaderror: loadErrorHtml, auth: authHtml, verify: verifyHtml, terms: termsHtml };
+    $g('gateCard').innerHTML = (views[state] || views.loading)();
+    $g('authGate').classList.remove('hidden');
+    $g('appShell').classList.add('hidden');
+    if (window.lucide) lucide.createIcons();
+    const first = $g('gateCard').querySelector('input:not([type=checkbox])');
+    if (first) first.focus();
+    applyNote();
+    tick();
+}
+function showApp(user) {
+    $g('authGate').classList.add('hidden');
+    $g('appShell').classList.remove('hidden');
+    $g('userEmail').textContent = user.email || '';
+    $g('userBox').classList.remove('hidden'); $g('userBox').classList.add('flex');
+    if (typeof setUserScope === 'function') setUserScope(user.uid);   // history is kept per account
+    if (window.lucide) lucide.createIcons();
+}
+
+/* ---------- small UI helpers ---------- */
+function msg(text, kind = 'err') {
+    const el = $g('gateMsg');
+    if (!el) return;
+    el.textContent = text;
+    el.className = el.className.replace(/\btext-(red|amber|emerald)-400\b/g, '').trim() + ' ' + ({ err: 'text-red-400', warn: 'text-amber-400', ok: 'text-emerald-400' }[kind]);
+}
+function setNote(text, kind) { pendingNote = { text, kind }; if (gateState === 'verify') applyNote(); }
+function applyNote() { if (pendingNote && gateState === 'verify') { msg(pendingNote.text, pendingNote.kind); pendingNote = null; } }
+function busy(on) {
+    isBusy = on;
+    document.querySelectorAll('#gateCard button').forEach(b => { b.disabled = on; });
+    if (!on) tick();
+}
+function tick() {   // resend cooldown, so nobody burns the daily email quota by accident
+    const b = $g('resendBtn');
+    if (!b) return;
+    const left = Math.ceil((cooldownUntil - Date.now()) / 1000);
+    b.disabled = isBusy || left > 0;
+    b.textContent = left > 0 ? `Resend email (${left}s)` : 'Resend email';
+}
+setInterval(tick, 1000);
+
+/* ---------- actions (called from the markup) ---------- */
+function setMode(m) { const e = $g('gEmail'); if (e) draftEmail = e.value.trim(); mode = m; renderGate('auth'); }
+function togglePw(id, btn) { const i = $g(id); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; btn.textContent = show ? 'Hide' : 'Show'; }
+// Not named gateSubmit: the submit button's id would shadow that name inside the form.
+function submitGate(e) { e.preventDefault(); ({ signin: doSignin, signup: doSignup, reset: doReset }[mode])(); return false; }
+function openTerms() {
+    $g('termsVer').textContent = S.termsVersion || '';
+    const c = S.contactEmail && !/^PASTE_/i.test(S.contactEmail) ? S.contactEmail : "the team that runs this prototype";
+    $g('termsContact').textContent = c;
+    $g('termsModal').classList.remove('hidden'); $g('termsModal').classList.add('flex');
+    $g('termsClose').focus();
+}
+function closeTerms() { $g('termsModal').classList.add('hidden'); $g('termsModal').classList.remove('flex'); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeTerms(); });
+
+async function sendVerification(user) {
+    const withUrl = location.protocol.startsWith('http') ? { url: location.origin + location.pathname } : undefined;
+    try { await fb.sendEmailVerification(user, withUrl); }
+    catch (e) { if (withUrl && /continue-uri/.test(e.code || '')) await fb.sendEmailVerification(user); else throw e; }
+}
+
+async function doSignup() {
+    const email = $g('gEmail').value.trim().toLowerCase(), pw = $g('gPw').value, pw2 = $g('gPw2').value;
+    draftEmail = email;
+    if (!EMAIL_RE.test(email)) return msg('Enter a valid email address.');
+    if (pw.length < MINPW) return msg(`Use at least ${MINPW} characters for your password.`);
+    if (pw !== pw2) return msg('The two passwords do not match.');
+    if (!$g('gTerms').checked) return msg('Please accept the Terms of Use and Privacy Notice to create an account.');
+    busy(true);
+    store.set(PKEY, { email, v: S.termsVersion, ts: new Date().toISOString() });
+    let cred;
+    try { cred = await fb.createUserWithEmailAndPassword(auth, email, pw); }
+    catch (e) { store.del(PKEY); busy(false); return msg(friendly(e)); }
+    try { await sendVerification(cred.user); setNote('Verification email sent. Check your inbox and spam folder.', 'ok'); cooldownUntil = Date.now() + 60000; }
+    catch (e) { setNote("Your account was created, but the verification email could not be sent: " + friendly(e) + ' Use "Resend email" to try again.', 'warn'); }
+    busy(false);
+}
+async function doSignin() {
+    const email = $g('gEmail').value.trim().toLowerCase(), pw = $g('gPw').value;
+    draftEmail = email;
+    if (!EMAIL_RE.test(email) || !pw) return msg('Enter your email and password.');
+    busy(true);
+    try { await fb.signInWithEmailAndPassword(auth, email, pw); }   // the auth listener decides which screen comes next
+    catch (e) { msg(friendly(e)); }
+    busy(false);
+}
+async function doReset() {
+    const email = $g('gEmail').value.trim().toLowerCase();
+    draftEmail = email;
+    if (!EMAIL_RE.test(email)) return msg('Enter a valid email address.');
+    busy(true);
+    try { await fb.sendPasswordResetEmail(auth, email); msg('If an account exists for that email, a reset link is on its way. Check your spam folder too.', 'ok'); }
+    catch (e) { msg(friendly(e)); }
+    busy(false);
+}
+async function doResend() {
+    const u = auth && auth.currentUser;
+    if (!u) return renderGate('auth');
+    if (Date.now() < cooldownUntil) return;
+    busy(true);
+    try { await sendVerification(u); cooldownUntil = Date.now() + 60000; msg('Verification email sent again. Check your inbox and spam folder.', 'ok'); }
+    catch (e) { msg(friendly(e)); }
+    busy(false);
+}
+async function doCheckVerified() {
+    const u = auth && auth.currentUser;
+    if (!u) return renderGate('auth');
+    busy(true);
+    try { await u.reload(); }
+    catch (e) { busy(false); return msg(friendly(e)); }
+    busy(false);
+    if (u.emailVerified) route(u); else msg('Not verified yet. Open the link in the email (check your spam folder), then try again.', 'warn');
+}
+function doAcceptTerms() {
+    const u = auth && auth.currentUser;
+    if (!u) return renderGate('auth');
+    if (!$g('gTerms').checked) return msg('Tick the box to continue.');
+    acceptTerms(u.uid);
+    showApp(u);
+}
+async function doSignOut() {
+    try { if (auth && fb) await fb.signOut(auth); } catch (e) { /* reload anyway */ }
+    location.reload();   // also clears the paper and results held in memory
+}
+function doPreview() { showApp({ uid: 'preview', email: 'Local preview (no account)' }); }
+
+/* ---------- routing: verified email, then accepted terms, then the app ---------- */
+function route(user) {
+    if (!user.emailVerified) return renderGate('verify');
+    if (!hasAccepted(user)) { S.termsChanged = !!store.get(TKEY(user.uid)); return renderGate('terms'); }
+    showApp(user);
+}
+
+Object.assign(window, { submitGate, setMode, togglePw, openTerms, closeTerms, doResend, doCheckVerified, doAcceptTerms, doSignOut, doPreview });
+
+async function init() {
+    if (!configured) return renderGate('setup');
+    try {
+        const base = `https://www.gstatic.com/firebasejs/${FB_VER}/`;
+        const [appMod, authMod] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js')]);
+        fb = authMod;
+        auth = authMod.getAuth(appMod.initializeApp(cfg));
+    } catch (e) { console.error(e); return renderGate('loaderror'); }
+    fb.onAuthStateChanged(auth, async user => {
+        if (!user) return renderGate('auth');
+        try { await user.reload(); }   // refreshes emailVerified
+        catch (e) { if (/user-token-expired|user-disabled|user-not-found/.test(e.code || '')) { await fb.signOut(auth); return; } }   // offline: keep going with what we have
+        route(user);
+    });
+}
+init();
 </script>
 </body>
 </html>
