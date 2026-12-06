@@ -37,20 +37,34 @@
 <body class="bg-slate-950 text-slate-100 min-h-screen font-sans selection:bg-cyan-500 selection:text-white">
 
     <!-- ============ ACCOUNT GATE: nothing below it is shown until the user is signed in ============ -->
-    <div id="authGate" class="fixed inset-0 z-[100] overflow-y-auto bg-slate-950">
+    <div id="authGate" class="fixed inset-0 z-[100] overflow-y-auto bg-gradient-to-br from-slate-950 via-slate-950 to-cyan-950/40">
         <div class="min-h-full flex items-center justify-center px-4 py-10">
-            <div class="w-full max-w-md">
-                <div class="flex items-center justify-center gap-3 mb-6">
-                    <div class="bg-cyan-500/10 border border-cyan-500/30 p-2 rounded-xl text-cyan-400"><i data-lucide="cpu" class="w-6 h-6"></i></div>
-                    <div>
-                        <h1 class="text-xl font-bold tracking-tight bg-gradient-to-r from-cyan-400 to-blue-500 bg-clip-text text-transparent">Sciensearch AI</h1>
-                        <p class="text-xs text-slate-400">Scientific methodologies and protocols</p>
+            <div class="w-full max-w-4xl grid md:grid-cols-2 gap-10 items-center">
+                <div>
+                    <div class="flex items-center justify-center md:justify-start gap-3">
+                        <div class="bg-cyan-500/10 border border-cyan-500/30 p-2 rounded-xl text-cyan-400"><i data-lucide="cpu" class="w-6 h-6"></i></div>
+                        <div>
+                            <h1 class="text-xl font-bold tracking-tight bg-gradient-to-r from-cyan-400 to-blue-500 bg-clip-text text-transparent">Sciensearch AI</h1>
+                            <p class="text-xs text-slate-400">Scientific methodologies and protocols</p>
+                        </div>
+                    </div>
+                    <div class="hidden md:block mt-10">
+                        <h2 class="text-3xl font-bold tracking-tight text-slate-100 leading-tight">Read a paper.<br>Get the protocol.</h2>
+                        <p class="mt-4 text-sm text-slate-400 max-w-sm">Sciensearch pulls the methodology out of a scientific paper and turns it into step-by-step instructions and a flowchart.</p>
+                        <ul class="mt-6 space-y-3 text-sm text-slate-300">
+                            <li class="flex gap-3"><span class="text-cyan-400">&#10003;</span> Protocol and flowchart from the Methods section</li>
+                            <li class="flex gap-3"><span class="text-cyan-400">&#10003;</span> Summaries of any paper</li>
+                            <li class="flex gap-3"><span class="text-cyan-400">&#10003;</span> Reference files for Mendeley, Zotero and EndNote</li>
+                            <li class="flex gap-3"><span class="text-cyan-400">&#10003;</span> Find papers by title, keywords or DOI</li>
+                        </ul>
                     </div>
                 </div>
-                <div id="gateCard" class="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 shadow-xl backdrop-blur">
-                    <p class="text-sm text-slate-400 text-center py-6">Loading…</p>
+                <div>
+                    <div id="gateCard" class="bg-slate-900/70 border border-slate-800 rounded-2xl p-6 sm:p-8 shadow-xl backdrop-blur">
+                        <p class="text-sm text-slate-400 text-center py-6">Loading…</p>
+                    </div>
+                    <p class="text-[11px] text-slate-500 text-center mt-4">A free prototype. Your PDFs are read in your browser and are never uploaded.</p>
                 </div>
-                <p class="text-[11px] text-slate-500 text-center mt-4">Sciensearch is a prototype. Create a free account to use it.</p>
             </div>
         </div>
     </div>
@@ -1343,11 +1357,23 @@ const FB_VER = '10.12.2';
 const configured = !!cfg.apiKey && !/^PASTE_/i.test(cfg.apiKey) && !!cfg.projectId && !/^PASTE_/i.test(cfg.projectId);
 const isLocal = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NOT_CONNECTED = 'Accounts are not connected yet. The site owner needs to finish the setup.';
 const $g = id => document.getElementById(id);
 const escG = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/* ---------- storage helpers (acceptance record and a "has an account" flag; never the password) ---------- */
+const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } },
+    del(k) { try { localStorage.removeItem(k); } catch (e) { /* storage blocked */ } }
+};
+const TKEY = uid => 'sciensearch_terms_' + uid;
+const PKEY = 'sciensearch_terms_pending';
+const SEEN_KEY = 'sciensearch_has_account';
+
 let fb = null, auth = null;
-let gateState = 'loading', mode = 'signin', draftEmail = '', cooldownUntil = 0, isBusy = false, pendingNote = null;
+let gateState = 'loading', draftEmail = '', draftName = '', cooldownUntil = 0, isBusy = false, pendingNote = null, fromGate = false;
+let mode = store.get(SEEN_KEY) ? 'signin' : 'signup';   // new visitors land on "Create account"
 const acceptedNow = new Set();
 
 /* ---------- classes (same look as the rest of the app) ---------- */
@@ -1357,14 +1383,6 @@ const secBtnCls = 'w-full bg-slate-800 hover:bg-slate-700 border border-slate-70
 const linkCls = 'text-cyan-400 hover:text-cyan-300 underline underline-offset-2';
 const labelCls = 'block text-xs font-medium text-slate-400 mb-1';
 
-/* ---------- storage helpers (acceptance record; never the password) ---------- */
-const store = {
-    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
-    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked */ } },
-    del(k) { try { localStorage.removeItem(k); } catch (e) { /* storage blocked */ } }
-};
-const TKEY = uid => 'sciensearch_terms_' + uid;
-const PKEY = 'sciensearch_terms_pending';
 function acceptTerms(uid) { acceptedNow.add(uid); store.set(TKEY(uid), { v: S.termsVersion, ts: new Date().toISOString() }); }
 function hasAccepted(user) {
     if (acceptedNow.has(user.uid)) return true;
@@ -1395,83 +1413,103 @@ function friendly(e) {
     return map[c] || ('Something went wrong. Please try again.' + (c ? ` (${c})` : ''));
 }
 
+/* ---------- password strength (a hint, not a gate: only the minimum length is enforced) ---------- */
+function strengthOf(pw) {
+    if (!pw) return { lvl: 0, label: `At least ${MINPW} characters.` };
+    if (pw.length < MINPW) return { lvl: 1, label: `Too short: use at least ${MINPW} characters.` };
+    const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter(r => r.test(pw)).length;
+    if (pw.length >= 16 || (pw.length >= 12 && classes >= 3)) return { lvl: 4, label: 'Strong password.' };
+    if (pw.length >= 12 && classes >= 2) return { lvl: 3, label: 'Good password.' };
+    return { lvl: 2, label: 'Okay. Longer is better: try 12 or more characters.' };
+}
+function updateStrength(pw) {
+    const { lvl, label } = strengthOf(pw);
+    const col = ['bg-slate-800', 'bg-red-400', 'bg-amber-400', 'bg-cyan-400', 'bg-emerald-400'][lvl];
+    document.querySelectorAll('#gStrengthBar span').forEach((el, i) => { el.className = 'h-1 flex-1 rounded ' + (i < lvl ? col : 'bg-slate-800'); });
+    const l = $g('gStrengthLabel'); if (l) l.textContent = label;
+}
+
 /* ---------- gate rendering ---------- */
-const pwField = (id, label, auto, hint) => `
+const pwField = (id, label, auto, attrs = '', extra = '') => `
     <div>
         <label for="${id}" class="${labelCls}">${label}</label>
         <div class="relative">
-            <input id="${id}" type="password" autocomplete="${auto}" class="${inputCls} pr-16">
+            <input id="${id}" type="password" autocomplete="${auto}" ${attrs} class="${inputCls} pr-16">
             <button type="button" onclick="togglePw('${id}', this)" class="absolute inset-y-0 right-2 text-[11px] text-slate-400 hover:text-white">Show</button>
         </div>
-        ${hint ? `<p class="text-[10px] text-slate-500 mt-1">${hint}</p>` : ''}
+        ${extra}
     </div>`;
+const strengthHtml = `<div id="gStrengthBar" class="flex gap-1 mt-2"><span class="h-1 flex-1 rounded bg-slate-800"></span><span class="h-1 flex-1 rounded bg-slate-800"></span><span class="h-1 flex-1 rounded bg-slate-800"></span><span class="h-1 flex-1 rounded bg-slate-800"></span></div><p id="gStrengthLabel" class="text-[10px] text-slate-500 mt-1">At least ${MINPW} characters.</p>`;
 const termsCheck = `
     <label class="flex items-start gap-2 text-xs text-slate-300">
         <input id="gTerms" type="checkbox" class="mt-0.5">
-        <span>I have read and accept the <button type="button" onclick="openTerms()" class="${linkCls}">Terms of Use and Privacy Notice</button>.</span>
+        <span>I agree to the <button type="button" onclick="openTerms()" class="${linkCls}">Terms of Use and Privacy Notice</button>.</span>
     </label>`;
 const msgLine = '<p id="gateMsg" role="alert" class="text-xs min-h-[1rem]"></p>';
 
-function authHtml() {
-    const tab = (m, label) => `<button type="button" role="tab" aria-selected="${mode === m}" onclick="setMode('${m}')" class="py-2 text-xs font-medium rounded-lg transition ${mode === m ? 'bg-cyan-500/10 text-cyan-400' : 'text-slate-400 hover:text-white'}">${label}</button>`;
-    const emailField = `<div><label for="gEmail" class="${labelCls}">Email</label><input id="gEmail" type="email" autocomplete="email" value="${escG(draftEmail)}" class="${inputCls}"></div>`;
-    let head = '', body = '';
-    if (mode === 'reset') {
-        head = `<h2 class="text-lg font-semibold text-slate-100 mb-1">Reset your password</h2><p class="text-xs text-slate-400 mb-4">Enter your email and we will send you a link to choose a new password.</p>`;
-        body = `${emailField}<button id="gateSubmit" class="${btnCls}">Send reset link</button>${msgLine}
-            <p class="text-center text-xs"><button type="button" onclick="setMode('signin')" class="${linkCls}">Back to sign in</button></p>`;
-    } else {
-        head = `<div class="grid grid-cols-2 gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 mb-5" role="tablist">${tab('signin', 'Sign in')}${tab('signup', 'Create account')}</div>`;
-        if (mode === 'signin') {
-            body = `${emailField}${pwField('gPw', 'Password', 'current-password')}<button id="gateSubmit" class="${btnCls}">Sign in</button>${msgLine}
-                <p class="text-center text-xs"><button type="button" onclick="setMode('reset')" class="${linkCls}">Forgot your password?</button></p>`;
-        } else {
-            body = `${emailField}${pwField('gPw', 'Password', 'new-password', `At least ${MINPW} characters.`)}${pwField('gPw2', 'Repeat password', 'new-password')}
-                ${termsCheck}<button id="gateSubmit" class="${btnCls}">Create account</button>${msgLine}
-                <p class="text-center text-[11px] text-slate-500">We will email you a link to verify your address before you can use the app.</p>`;
-        }
-    }
-    return `${head}<form onsubmit="return submitGate(event)" class="space-y-4" novalidate>${body}</form>`;
-}
-function verifyHtml() {
-    const u = auth && auth.currentUser;
-    return `<div class="space-y-4">
-        <div class="flex justify-center"><div class="bg-cyan-500/10 border border-cyan-500/30 p-3 rounded-xl text-cyan-400"><i data-lucide="mail-check" class="w-6 h-6"></i></div></div>
-        <h2 class="text-lg font-semibold text-center text-slate-100">Verify your email</h2>
-        <p class="text-sm text-slate-400 text-center">Open the link we sent to <span class="text-slate-200 break-all">${escG(u && u.email)}</span>, then come back and press the button below. Check your spam folder if you do not see it.</p>
-        <button type="button" onclick="doCheckVerified()" class="${btnCls}">I have verified my email</button>
-        <button type="button" id="resendBtn" onclick="doResend()" class="${secBtnCls}">Resend email</button>
-        ${msgLine.replace('text-xs', 'text-xs text-center')}
-        <p class="text-center text-xs"><button type="button" onclick="doSignOut()" class="${linkCls}">Use a different account</button></p>
-    </div>`;
-}
-function termsHtml() {
-    return `<div class="space-y-4">
-        <h2 class="text-lg font-semibold text-slate-100">Accept the terms to continue</h2>
-        <p class="text-sm text-slate-400">${S.termsChanged ? 'The terms have changed.' : 'Before you start, please review and accept the terms.'}</p>
-        ${termsCheck}
-        <button type="button" onclick="doAcceptTerms()" class="${btnCls}">Continue</button>
-        ${msgLine}
-        <p class="text-center text-xs"><button type="button" onclick="doSignOut()" class="${linkCls}">Sign out</button></p>
-    </div>`;
-}
-function setupHtml() {
-    return `<div class="space-y-3">
-        <h2 class="text-lg font-semibold text-slate-100">Accounts are not set up yet</h2>
-        <p class="text-xs text-slate-400">Sciensearch uses a free Firebase project to create and verify accounts. To finish the setup:</p>
-        <ol class="list-decimal pl-5 text-xs text-slate-300 space-y-1.5">
+function setupStepsHtml() {
+    return `<ol class="list-decimal pl-5 text-xs text-slate-300 space-y-1.5">
             <li>In the Firebase console create a project and add a Web app.</li>
             <li>Paste its config values into <code class="text-cyan-300">AUTH_SETTINGS</code> at the top of this file.</li>
             <li>Authentication &gt; Sign-in method: enable <em>Email/Password</em>.</li>
             <li>Authentication &gt; Settings &gt; Authorized domains: add your site's domain (for GitHub Pages: <code class="text-cyan-300">YOUR-USER.github.io</code>).</li>
             <li>Reload this page.</li>
         </ol>
-        ${isLocal ? `<button type="button" onclick="doPreview()" class="${secBtnCls}">Preview the app without an account (local only)</button>` : ''}
+        ${isLocal ? `<button type="button" onclick="doPreview()" class="${secBtnCls} mt-3">Preview the app without an account (local only)</button>` : ''}`;
+}
+function authHtml() {
+    const notice = configured ? '' : `<div class="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">Accounts are not connected yet, so nobody can sign up for now. If you own this site, open <strong>Setup steps</strong> at the bottom of this card.</div>`;
+    const setup = configured ? '' : `<details class="mt-5 text-xs text-slate-400"><summary class="cursor-pointer text-cyan-400">Setup steps (site owner)</summary><div class="mt-3">${setupStepsHtml()}</div></details>`;
+    const emailField = `<div><label for="gEmail" class="${labelCls}">Email</label><input id="gEmail" type="email" autocomplete="email" value="${escG(draftEmail)}" class="${inputCls}"></div>`;
+    let head, body;
+    if (mode === 'reset') {
+        head = `<h2 class="text-xl font-semibold text-slate-100">Reset your password</h2><p class="text-sm text-slate-400 mt-1 mb-5">Enter your email and we will send you a link to choose a new one.</p>`;
+        body = `${emailField}<button id="gateSubmit" class="${btnCls}">Send reset link</button>${msgLine}
+            <p class="text-center text-sm text-slate-400"><button type="button" onclick="setMode('signin')" class="${linkCls}">Back to sign in</button></p>`;
+    } else if (mode === 'signin') {
+        head = `<h2 class="text-xl font-semibold text-slate-100">Welcome back</h2><p class="text-sm text-slate-400 mt-1 mb-5">Sign in to continue.</p>`;
+        body = `${emailField}${pwField('gPw', 'Password', 'current-password')}<button id="gateSubmit" class="${btnCls}">Sign in</button>${msgLine}
+            <p class="text-center text-xs"><button type="button" onclick="setMode('reset')" class="${linkCls}">Forgot your password?</button></p>
+            <p class="text-center text-sm text-slate-400">New here? <button type="button" onclick="setMode('signup')" class="${linkCls}">Create a free account</button></p>`;
+    } else {
+        head = `<h2 class="text-xl font-semibold text-slate-100">Create your free account</h2><p class="text-sm text-slate-400 mt-1 mb-5">It takes less than a minute.</p>`;
+        body = `<div><label for="gName" class="${labelCls}">Your name <span class="text-slate-600">(optional)</span></label><input id="gName" type="text" autocomplete="name" value="${escG(draftName)}" class="${inputCls}"></div>
+            ${emailField}${pwField('gPw', 'Password', 'new-password', 'oninput="updateStrength(this.value)"', strengthHtml)}
+            ${termsCheck}<button id="gateSubmit" class="${btnCls}">Create my account</button>${msgLine}
+            <p class="text-center text-sm text-slate-400">Already have an account? <button type="button" onclick="setMode('signin')" class="${linkCls}">Sign in</button></p>`;
+    }
+    return `${notice}${head}<form onsubmit="return submitGate(event)" class="space-y-4" novalidate>${body}</form>${setup}`;
+}
+function verifyHtml() {
+    const u = auth && auth.currentUser;
+    return `<div class="space-y-4">
+        <div class="flex justify-center"><div class="bg-cyan-500/10 border border-cyan-500/30 p-3 rounded-xl text-cyan-400 text-xl leading-none" aria-hidden="true">&#9993;</div></div>
+        <h2 class="text-xl font-semibold text-center text-slate-100">Check your inbox</h2>
+        <p class="text-sm text-slate-400 text-center">We sent a verification link to <span class="text-slate-200 break-all">${escG(u && u.email)}</span>.</p>
+        <ol class="list-decimal pl-6 text-sm text-slate-300 space-y-1">
+            <li>Open the email (look in spam if it is not there).</li>
+            <li>Click the verification link.</li>
+            <li>Come back here and press the button below.</li>
+        </ol>
+        <button type="button" onclick="doCheckVerified()" class="${btnCls}">I have verified my email</button>
+        <button type="button" id="resendBtn" onclick="doResend()" class="${secBtnCls}">Resend email</button>
+        ${msgLine.replace('text-xs', 'text-xs text-center')}
+        <p class="text-center text-xs text-slate-400">Wrong address? <button type="button" onclick="doSignOut()" class="${linkCls}">Use a different account</button></p>
+    </div>`;
+}
+function termsHtml() {
+    return `<div class="space-y-4">
+        <h2 class="text-xl font-semibold text-slate-100">One last thing</h2>
+        <p class="text-sm text-slate-400">${S.termsChanged ? 'The terms have changed.' : 'Please review and accept the terms to continue.'}</p>
+        ${termsCheck}
+        <button type="button" onclick="doAcceptTerms()" class="${btnCls}">Continue</button>
+        ${msgLine}
+        <p class="text-center text-xs"><button type="button" onclick="doSignOut()" class="${linkCls}">Sign out</button></p>
     </div>`;
 }
 function loadErrorHtml() {
     return `<div class="space-y-3 text-center">
-        <h2 class="text-lg font-semibold text-slate-100">Could not load the sign-in service</h2>
+        <h2 class="text-xl font-semibold text-slate-100">Could not load the sign-in service</h2>
         <p class="text-xs text-slate-400">Check your connection (or any ad/script blocker) and try again.</p>
         <button type="button" onclick="location.reload()" class="${btnCls}">Try again</button>
     </div>`;
@@ -1479,7 +1517,7 @@ function loadErrorHtml() {
 
 function renderGate(state) {
     gateState = state;
-    const views = { loading: () => '<p class="text-sm text-slate-400 text-center py-6">Loading…</p>', setup: setupHtml, loaderror: loadErrorHtml, auth: authHtml, verify: verifyHtml, terms: termsHtml };
+    const views = { loading: () => '<p class="text-sm text-slate-400 text-center py-6">Loading…</p>', loaderror: loadErrorHtml, auth: authHtml, verify: verifyHtml, terms: termsHtml };
     $g('gateCard').innerHTML = (views[state] || views.loading)();
     $g('authGate').classList.remove('hidden');
     $g('appShell').classList.add('hidden');
@@ -1492,9 +1530,13 @@ function renderGate(state) {
 function showApp(user) {
     $g('authGate').classList.add('hidden');
     $g('appShell').classList.remove('hidden');
-    $g('userEmail').textContent = user.email || '';
+    const label = user.displayName || user.email || '';
+    $g('userEmail').textContent = label; $g('userEmail').title = user.email || '';
     $g('userBox').classList.remove('hidden'); $g('userBox').classList.add('flex');
+    if (user.uid !== 'preview') store.set(SEEN_KEY, true);   // next visit opens on "Sign in"
     if (typeof setUserScope === 'function') setUserScope(user.uid);   // history is kept per account
+    if (fromGate && typeof toast === 'function') toast('Welcome' + (user.displayName ? ', ' + user.displayName.split(' ')[0] : '') + '!');
+    fromGate = false;
     if (window.lucide) lucide.createIcons();
 }
 
@@ -1522,13 +1564,18 @@ function tick() {   // resend cooldown, so nobody burns the daily email quota by
 setInterval(tick, 1000);
 
 /* ---------- actions (called from the markup) ---------- */
-function setMode(m) { const e = $g('gEmail'); if (e) draftEmail = e.value.trim(); mode = m; renderGate('auth'); }
+function setMode(m) {
+    const e = $g('gEmail'), n = $g('gName');
+    if (e) draftEmail = e.value.trim();
+    if (n) draftName = n.value.trim();
+    mode = m; renderGate('auth');
+}
 function togglePw(id, btn) { const i = $g(id); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; btn.textContent = show ? 'Hide' : 'Show'; }
 // Not named gateSubmit: the submit button's id would shadow that name inside the form.
 function submitGate(e) { e.preventDefault(); ({ signin: doSignin, signup: doSignup, reset: doReset }[mode])(); return false; }
 function openTerms() {
     $g('termsVer').textContent = S.termsVersion || '';
-    const c = S.contactEmail && !/^PASTE_/i.test(S.contactEmail) ? S.contactEmail : "the team that runs this prototype";
+    const c = S.contactEmail && !/^PASTE_/i.test(S.contactEmail) ? S.contactEmail : 'the team that runs this prototype';
     $g('termsContact').textContent = c;
     $g('termsModal').classList.remove('hidden'); $g('termsModal').classList.add('flex');
     $g('termsClose').focus();
@@ -1543,31 +1590,36 @@ async function sendVerification(user) {
 }
 
 async function doSignup() {
-    const email = $g('gEmail').value.trim().toLowerCase(), pw = $g('gPw').value, pw2 = $g('gPw2').value;
-    draftEmail = email;
+    if (!auth) return msg(NOT_CONNECTED);
+    const name = $g('gName').value.trim(), email = $g('gEmail').value.trim().toLowerCase(), pw = $g('gPw').value;
+    draftEmail = email; draftName = name;
     if (!EMAIL_RE.test(email)) return msg('Enter a valid email address.');
     if (pw.length < MINPW) return msg(`Use at least ${MINPW} characters for your password.`);
-    if (pw !== pw2) return msg('The two passwords do not match.');
     if (!$g('gTerms').checked) return msg('Please accept the Terms of Use and Privacy Notice to create an account.');
+    fromGate = true;
     busy(true);
     store.set(PKEY, { email, v: S.termsVersion, ts: new Date().toISOString() });
     let cred;
     try { cred = await fb.createUserWithEmailAndPassword(auth, email, pw); }
-    catch (e) { store.del(PKEY); busy(false); return msg(friendly(e)); }
+    catch (e) { store.del(PKEY); fromGate = false; busy(false); return msg(friendly(e)); }
+    if (name) { try { await fb.updateProfile(cred.user, { displayName: name }); } catch (e) { /* the name is optional */ } }
     try { await sendVerification(cred.user); setNote('Verification email sent. Check your inbox and spam folder.', 'ok'); cooldownUntil = Date.now() + 60000; }
     catch (e) { setNote("Your account was created, but the verification email could not be sent: " + friendly(e) + ' Use "Resend email" to try again.', 'warn'); }
     busy(false);
 }
 async function doSignin() {
+    if (!auth) return msg(NOT_CONNECTED);
     const email = $g('gEmail').value.trim().toLowerCase(), pw = $g('gPw').value;
     draftEmail = email;
     if (!EMAIL_RE.test(email) || !pw) return msg('Enter your email and password.');
+    fromGate = true;
     busy(true);
     try { await fb.signInWithEmailAndPassword(auth, email, pw); }   // the auth listener decides which screen comes next
-    catch (e) { msg(friendly(e)); }
+    catch (e) { fromGate = false; msg(friendly(e)); }
     busy(false);
 }
 async function doReset() {
+    if (!auth) return msg(NOT_CONNECTED);
     const email = $g('gEmail').value.trim().toLowerCase();
     draftEmail = email;
     if (!EMAIL_RE.test(email)) return msg('Enter a valid email address.');
@@ -1588,16 +1640,18 @@ async function doResend() {
 async function doCheckVerified() {
     const u = auth && auth.currentUser;
     if (!u) return renderGate('auth');
+    fromGate = true;
     busy(true);
     try { await u.reload(); }
-    catch (e) { busy(false); return msg(friendly(e)); }
+    catch (e) { fromGate = false; busy(false); return msg(friendly(e)); }
     busy(false);
-    if (u.emailVerified) route(u); else msg('Not verified yet. Open the link in the email (check your spam folder), then try again.', 'warn');
+    if (u.emailVerified) route(u); else { fromGate = false; msg('Not verified yet. Open the link in the email (check your spam folder), then try again.', 'warn'); }
 }
 function doAcceptTerms() {
     const u = auth && auth.currentUser;
     if (!u) return renderGate('auth');
     if (!$g('gTerms').checked) return msg('Tick the box to continue.');
+    fromGate = true;
     acceptTerms(u.uid);
     showApp(u);
 }
@@ -1614,10 +1668,10 @@ function route(user) {
     showApp(user);
 }
 
-Object.assign(window, { submitGate, setMode, togglePw, openTerms, closeTerms, doResend, doCheckVerified, doAcceptTerms, doSignOut, doPreview });
+Object.assign(window, { submitGate, setMode, togglePw, updateStrength, openTerms, closeTerms, doResend, doCheckVerified, doAcceptTerms, doSignOut, doPreview });
 
 async function init() {
-    if (!configured) return renderGate('setup');
+    if (!configured) return renderGate('auth');   // shows the friendly form plus a notice for the site owner
     try {
         const base = `https://www.gstatic.com/firebasejs/${FB_VER}/`;
         const [appMod, authMod] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js')]);
@@ -1626,7 +1680,7 @@ async function init() {
     } catch (e) { console.error(e); return renderGate('loaderror'); }
     fb.onAuthStateChanged(auth, async user => {
         if (!user) return renderGate('auth');
-        try { await user.reload(); }   // refreshes emailVerified
+        try { await user.reload(); }   // refreshes emailVerified and the display name
         catch (e) { if (/user-token-expired|user-disabled|user-not-found/.test(e.code || '')) { await fb.signOut(auth); return; } }   // offline: keep going with what we have
         route(user);
     });
